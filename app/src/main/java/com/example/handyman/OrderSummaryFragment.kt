@@ -1,5 +1,6 @@
 package com.example.handyman
 
+import com.example.handyman.utils.ownedImageMetadata
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -102,7 +103,7 @@ class OrderSummaryFragment : Fragment() {
                                     .getInstance()
                                     .getReference("jobImages/$jobId/image_$idx.jpg")
 
-                                imageRef.putFile(uri)
+                                imageRef.putFile(uri, ownedImageMetadata())
                                     .addOnSuccessListener {
 
                                     }

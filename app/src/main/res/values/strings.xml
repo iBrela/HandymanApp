@@ -284,17 +284,11 @@
     <string name="dont_have_account_message">Don’t have an account?</string>
     <string name="login_failed_default_message">Login failed</string>
     <string name="customer_profile_not_found_message">Customer profile not found</string>
-    <string name="profile_load_failed_format">Profile load failed: %1$s</string>
-    <string name="user_not_found_message">User not found</string>
-    <string name="incorrect_password_message">Incorrect password</string>
-    <string name="login_migration_failed_format">Login migration failed: %1$s</string>
-    <string name="login_failed_format">Login failed: %1$s</string>
     <string name="log_in_caps_title">Log In</string>
     <string name="email_placeholder">email</string>
     <string name="password_placeholder_min8">at least 8 characters</string>
     <string name="forgot_password_link">Forgot password?</string>
     <string name="handyman_profile_not_found_message">Handyman profile not found</string>
-    <string name="handyman_account_not_found_message">Handyman account not found</string>
 
     <!-- KYC phone number (customer + handyman, Compose) -->
     <string name="verify_phone_title">Verify your phone number</string>
@@ -606,4 +600,10 @@
     <string name="error_phone_not_valid">This phone number is not valid. Please check it and try again.</string>
     <string name="error_too_many_attempts">Too many attempts. Please wait a while and try again.</string>
     <string name="error_phone_send_failed">We couldn\'t send the code. Please try again.</string>
+    <string name="account_already_registered_message">You already have an account. Please log in instead.</string>
+    <string name="email_already_in_use_message">This email already has an account. Use a different email, or sign up with the phone number you used before.</string>
+    <string name="phone_linked_to_other_email_message">This phone number is registered with a different email.</string>
+    <string name="use_existing_password_message">You already have an account with this email and phone. Enter its existing password to continue.</string>
+    <string name="incorrect_email_or_password_message">Incorrect email or password</string>
+    <string name="chat_unavailable_message">Chat is not available for this customer yet.</string>
 </resources>

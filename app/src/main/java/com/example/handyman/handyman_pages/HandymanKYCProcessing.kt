@@ -32,7 +32,7 @@ fun HandymanKYCProcessing(modifier: Modifier = Modifier, navController: NavContr
     var idApprovedStatus by remember { mutableStateOf("") }
     var certificateApprovedStatus by remember { mutableStateOf("") }
 
-    val currentEmail = SessionManager.getLoggedInEmail(context)
+    val currentUserId = SessionManager.getLoggedInUserId(context)
     var refreshTrigger by remember { mutableStateOf(0) }
     var isRefreshing by remember { mutableStateOf(false) }
 
@@ -44,13 +44,13 @@ fun HandymanKYCProcessing(modifier: Modifier = Modifier, navController: NavContr
         }
     }
 
-    LaunchedEffect(currentEmail, refreshTrigger) {
+    LaunchedEffect(currentUserId, refreshTrigger) {
         val handymanRef = FirebaseDatabase.getInstance().getReference("Handyman")
-        val query = handymanRef.orderByChild("email").equalTo(currentEmail)
+        if (currentUserId.isEmpty()) return@LaunchedEffect
 
-        query.addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                for (child in snapshot.children) {
+        handymanRef.child(currentUserId).addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(child: DataSnapshot) {
+                if (child.exists()) {
                     firstName = child.child("firstName").getValue(String::class.java) ?: ""
                     lastName = child.child("lastName").getValue(String::class.java) ?: ""
                     val status = child.child("verificationStatus").getValue(String::class.java) ?: "pending"

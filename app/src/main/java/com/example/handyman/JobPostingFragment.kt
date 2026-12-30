@@ -223,9 +223,13 @@ class JobPostingFragment : Fragment() {
                             findNavController().popBackStack()
                         }
                         composable("allJobsList") {
-                            val customerId = SessionManager.getLoggedInUserId(requireContext())
-                            val action = JobPostingFragmentDirections.actionJobPostingFragmentToCustomerJobListFragment(customerId)
-                            findNavController().navigate(action)
+                            // Once only: this fragment leaves the back stack, so a recomposition
+                            // must not try to navigate from it again.
+                            LaunchedEffect(Unit) {
+                                val customerId = SessionManager.getLoggedInUserId(requireContext())
+                                val action = JobPostingFragmentDirections.actionJobPostingFragmentToCustomerJobListFragment(customerId)
+                                findNavController().navigate(action)
+                            }
                         }
                     }
                 }

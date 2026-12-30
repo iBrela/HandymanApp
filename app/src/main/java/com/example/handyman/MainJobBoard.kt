@@ -25,17 +25,15 @@ class MainJobBoard : AppCompatActivity() {
         Log.d("Navigation", "$userType")
 
         if (userType != null) {
-            val currentEmail = SessionManager.getLoggedInEmail(this)
+            val currentUserId = SessionManager.getLoggedInUserId(this)
             val table = if (userType == "customer") "User" else "Handyman"
             val userRef = com.google.firebase.database.FirebaseDatabase.getInstance().getReference(table)
-            userRef.orderByChild("email").equalTo(currentEmail)
+            if (currentUserId.isNotEmpty()) userRef.child(currentUserId).child("city")
                 .addListenerForSingleValueEvent(object : com.google.firebase.database.ValueEventListener {
                     override fun onDataChange(snapshot: com.google.firebase.database.DataSnapshot) {
-                        for (child in snapshot.children) {
-                            val city = child.child("city").getValue(String::class.java) ?: ""
-                            if (city.isNotEmpty()) {
-                                SessionManager.saveLoggedInCity(this@MainJobBoard, city)
-                            }
+                        val city = snapshot.getValue(String::class.java) ?: ""
+                        if (city.isNotEmpty()) {
+                            SessionManager.saveLoggedInCity(this@MainJobBoard, city)
                         }
                     }
                     override fun onCancelled(error: com.google.firebase.database.DatabaseError) {}

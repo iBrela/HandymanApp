@@ -108,12 +108,13 @@ class PaymentSuccessFragment : Fragment() {
     }
 
     private fun submitReview(handymanId: String, rating: Float, comment: String) {
-        val reviewId = database.child("Reviews").push().key ?: return
+        val jobId = jobId ?: return
+        val reviewId = reviewIdFor(jobId, "customer")
         val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.getDefault()).format(Date())
         
         val review = Review(
             reviewId = reviewId,
-            jobId = jobId ?: "",
+            jobId = jobId,
             customerId = args.customerId,
             handymanId = handymanId,
             rating = rating,
@@ -123,37 +124,13 @@ class PaymentSuccessFragment : Fragment() {
 
         database.child("Reviews").child(reviewId).setValue(review)
             .addOnSuccessListener {
-                updateHandymanRating(handymanId, rating)
+                database.child("Job").child(jobId).child("isReviewedByCustomer").setValue(true)
                 Toast.makeText(context, getString(R.string.thank_you_for_review_message), Toast.LENGTH_SHORT).show()
                 navigateToHome()
             }
             .addOnFailureListener {
                 Toast.makeText(context, getString(R.string.failed_to_submit_review_message), Toast.LENGTH_SHORT).show()
             }
-    }
-
-    private fun updateHandymanRating(handymanId: String, newRating: Float) {
-        val handymanRef = database.child("Handyman").child(handymanId)
-        handymanRef.runTransaction(object : Transaction.Handler {
-            override fun doTransaction(mutableData: MutableData): Transaction.Result {
-                val currentRating = (mutableData.child("averageRating").value as? Number)?.toDouble() ?: 0.0
-                val currentCount = (mutableData.child("reviewCount").value as? Number)?.toInt() ?: 0
-                
-                val newCount = currentCount + 1
-                val newAverage = ((currentRating * currentCount) + newRating.toDouble()) / newCount
-                
-                mutableData.child("averageRating").value = newAverage
-                mutableData.child("reviewCount").value = newCount
-                
-                return Transaction.success(mutableData)
-            }
-
-            override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-                if (error != null) {
-                    // Log error
-                }
-            }
-        })
     }
 
     private fun navigateToHome() {

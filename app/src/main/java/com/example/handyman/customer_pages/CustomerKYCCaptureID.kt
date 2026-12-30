@@ -1,5 +1,8 @@
 package com.example.handyman.customer_pages
 
+import com.example.handyman.utils.ownedImageMetadata
+import java.util.UUID
+import com.google.firebase.auth.FirebaseAuth
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -219,42 +222,29 @@ fun CustomerKYCCaptureID(navController: NavController, modifier: Modifier = Modi
                     onClick = {
                         if (selectedImageUri != null) {
                             isUploading = true
-                            val currentEmail = SessionManager.getLoggedInEmail(context)
                             val userRef = FirebaseDatabase.getInstance().getReference("User")
-                            val query = userRef.orderByChild("email").equalTo(currentEmail)
+                                .child(SessionManager.getLoggedInUserId(context))
 
                             // Step 1: Upload to Firebase Storage
                             val storageRef = com.google.firebase.storage.FirebaseStorage.getInstance().reference
-                            val fileName = "photo_id_cards/${System.currentTimeMillis()}_${selectedImageUri!!.lastPathSegment}"
+                            val fileName = "photo_id_cards/${FirebaseAuth.getInstance().uid}/${UUID.randomUUID()}.jpg"
                             val photoRef = storageRef.child(fileName)
 
-                            photoRef.putFile(selectedImageUri!!)
+                            photoRef.putFile(selectedImageUri!!, ownedImageMetadata())
                                 .addOnSuccessListener {
                                     photoRef.downloadUrl.addOnSuccessListener { uri ->
                                         val downloadUrl = uri.toString()
 
                                         // Step 2: Save URL to Realtime Database
-                                        query.get().addOnSuccessListener { snapshot ->
-                                            for (child in snapshot.children) {
-                                                child.ref.child("photoIdCard").setValue(downloadUrl)
-                                                    .addOnSuccessListener {
-                                                        isUploading = false
-                                                        navController.navigate("customerKycAddressForm")
-                                                    }
-                                                    .addOnFailureListener { e ->
-                                                        isUploading = false
-                                                        Log.e("KYC", "Failed to save photo URL: ${e.message}")
-                                                    }
-                                            }
-
-                                            if (!snapshot.exists()) {
+                                        userRef.child("photoIdCard").setValue(downloadUrl)
+                                            .addOnSuccessListener {
                                                 isUploading = false
-                                                Log.e("KYC", "No user found with email: $currentEmail")
+                                                navController.navigate("customerKycAddressForm")
                                             }
-                                        }.addOnFailureListener { e ->
-                                            isUploading = false
-                                            Log.e("KYC", "Failed to query user: ${e.message}")
-                                        }
+                                            .addOnFailureListener { e ->
+                                                isUploading = false
+                                                Log.e("KYC", "Failed to save photo URL: ${e.message}")
+                                            }
                                     }
                                 }
                                 .addOnFailureListener { e ->

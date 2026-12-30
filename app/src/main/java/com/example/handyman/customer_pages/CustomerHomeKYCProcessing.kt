@@ -29,16 +29,16 @@ fun CustomerHomeKYCProcessing(modifier: Modifier = Modifier, navController: NavC
     var lastName by remember { mutableStateOf("") }
     var idApprovedStatus by remember { mutableStateOf("") }
 
-    val currentEmail = SessionManager.getLoggedInEmail(context)
+    val currentUserId = SessionManager.getLoggedInUserId(context)
     var refreshTrigger by remember { mutableStateOf(0) }
 
-    LaunchedEffect(currentEmail, refreshTrigger) {
+    LaunchedEffect(currentUserId, refreshTrigger) {
         val userRef = FirebaseDatabase.getInstance().getReference("User")
-        val query = userRef.orderByChild("email").equalTo(currentEmail)
+        if (currentUserId.isEmpty()) return@LaunchedEffect
 
-        query.addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                for (child in snapshot.children) {
+        userRef.child(currentUserId).addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(child: DataSnapshot) {
+                if (child.exists()) {
                     firstName = child.child("firstName").getValue(String::class.java) ?: ""
                     lastName = child.child("lastName").getValue(String::class.java) ?: ""
                     idApprovedStatus = child.child("idApprovedStatus").getValue(String::class.java) ?: ""

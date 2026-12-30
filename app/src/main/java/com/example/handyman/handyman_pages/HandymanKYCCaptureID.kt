@@ -33,7 +33,6 @@ import com.example.handyman.components.CameraPreviewView
 import com.example.handyman.components.DividerLine
 import com.example.handyman.components.StepCircle
 import com.example.handyman.components.takePhoto
-import com.google.firebase.storage.FirebaseStorage
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -207,31 +206,10 @@ fun HandymanKYCCaptureID(modifier: Modifier = Modifier, navController: NavContro
                 Button(
                     onClick = {
                         if (selectedImageUri != null) {
-                            isUploading = true
-
-                            // Storage upload happens immediately (it isn't tied to
-                            // an account record); the resulting URL is held in the
-                            // ViewModel and only attached to a user record once
-                            // phone verification succeeds at the end of the flow.
-                            val storageRef = FirebaseStorage.getInstance().reference
-                            val fileName = "photo_id_cards/${System.currentTimeMillis()}_${selectedImageUri!!.lastPathSegment}"
-                            val photoRef = storageRef.child(fileName)
-
-                            photoRef.putFile(selectedImageUri!!)
-                                .addOnSuccessListener {
-                                    photoRef.downloadUrl.addOnSuccessListener { uri ->
-                                        signupViewModel.photoIdCard = uri.toString()
-                                        isUploading = false
-                                        navController.navigate("handymanKYCCertificates")
-                                    }.addOnFailureListener { e ->
-                                        isUploading = false
-                                        Log.e("KYC", "Failed to get download URL: ${e.message}")
-                                    }
-                                }
-                                .addOnFailureListener { e ->
-                                    isUploading = false
-                                    Log.e("KYC", "Upload failed: ${e.message}")
-                                }
+                            // Uploaded after phone verification: until then nobody is
+                            // signed in, and Storage only accepts ID photos from their owner.
+                            signupViewModel.photoIdCardUri = selectedImageUri
+                            navController.navigate("handymanKYCCertificates")
                         }
                     },
                     modifier = Modifier
