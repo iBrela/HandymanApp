@@ -18,19 +18,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import com.google.firebase.database.FirebaseDatabase
 import com.example.handyman.CustomerSignupViewModel
 import com.example.handyman.R
 import com.example.handyman.components.DividerLine
 import com.example.handyman.components.StepCircle
+import com.example.handyman.utils.AccountAuth
+import com.example.handyman.utils.AccountException
+import com.example.handyman.utils.AccountRole
 import com.example.handyman.utils.SessionManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.example.handyman.utils.getCurrentYearMonth
 import com.example.handyman.utils.incrementMetric
 import com.example.handyman.utils.normalizeOtpInput
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.PhoneAuthProvider
@@ -46,6 +49,8 @@ fun CustomerKYCCodeOTP(
     var otpCode by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var phoneVerified by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val isValidOTP = otpCode.matches(Regex("^\\d{6}$"))
 
     val context = LocalContext.current
@@ -130,95 +135,71 @@ fun CustomerKYCCodeOTP(
             onClick = {
                 isLoading = true
                 errorMessage = null
-                val auth = FirebaseAuth.getInstance()
-                val currentUser = auth.currentUser
-
                 val credential = PhoneAuthProvider.getCredential(verificationId, otpCode)
-
-                // Only reached once OTP verification actually succeeds — this is
-                // the first point the account record is written anywhere.
-                fun createAccount() {
-                    val userId = UUID.randomUUID().toString()
-                    val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.getDefault()).format(Date())
-
-                    val userData = mapOf(
-                        "userId" to userId,
-                        "firstName" to signupViewModel.firstName,
-                        "lastName" to signupViewModel.lastName,
-                        "email" to signupViewModel.email,
-                        "password" to signupViewModel.password,
-                        "createdAt" to timestamp,
-                        "updatedAt" to timestamp,
-                        "isPhoneVerified" to true,
-                        "phoneNumber" to phoneNumber,
-                        "photoIdCard" to "",
-                        "houseNumber" to signupViewModel.houseNumber,
-                        "street" to signupViewModel.street,
-                        "area" to signupViewModel.area,
-                        "division" to signupViewModel.division,
-                        "district" to signupViewModel.district,
-                        "thana" to signupViewModel.thana,
-                        "city" to signupViewModel.city,
-                        "country" to signupViewModel.country,
-                        "postcode" to signupViewModel.postcode,
-                        "latitude" to signupViewModel.latitude,
-                        "longitude" to signupViewModel.longitude,
-                        "notes" to signupViewModel.notes,
-                        "status" to "Verified",
-                        "approvedBy" to "",
-                        "averageRating" to 0.0,
-                        "reviewCount" to 0
-                    )
-
-                    FirebaseDatabase.getInstance().getReference("User").child(userId)
-                        .setValue(userData)
-                        .addOnSuccessListener {
-                            val (year, month) = getCurrentYearMonth()
-                            incrementMetric("serviceAnalytics/2025/$year/$month/newCustomers")
-                            incrementMetric("serviceAnalytics/2025/$year/$month/newUsers")
-
-                            SessionManager.saveSession(context, signupViewModel.email, userId, signupViewModel.firstName, signupViewModel.city)
-                            signupViewModel.clear()
-                            isLoading = false
-                            Toast.makeText(context, context.getString(R.string.account_created_success_message), Toast.LENGTH_LONG).show()
-                            navController.navigate("customerProfilePictureUpload")
+                scope.launch {
+                    try {
+                        // A code works only once, so don't resend it if a later step failed.
+                        if (!phoneVerified) {
+                            AccountAuth.verifyPhone(credential)
+                            phoneVerified = true
                         }
-                        .addOnFailureListener { e ->
-                            isLoading = false
-                            errorMessage = context.getString(R.string.error_creating_account_message)
-                            Log.e("KYC", "Failed to create account: ${e.message}")
+                        // The first point the account record is written anywhere.
+                        val profileId = AccountAuth.createAccount(
+                            AccountRole.CUSTOMER,
+                            signupViewModel.email,
+                            signupViewModel.password,
+                        ) { profileId, _ ->
+                            val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.getDefault()).format(Date())
+                            mapOf(
+                                "userId" to profileId,
+                                "firstName" to signupViewModel.firstName,
+                                "lastName" to signupViewModel.lastName,
+                                "email" to signupViewModel.email.trim(),
+                                "createdAt" to timestamp,
+                                "updatedAt" to timestamp,
+                                "isPhoneVerified" to true,
+                                "phoneNumber" to phoneNumber,
+                                "photoIdCard" to "",
+                                "houseNumber" to signupViewModel.houseNumber,
+                                "street" to signupViewModel.street,
+                                "area" to signupViewModel.area,
+                                "division" to signupViewModel.division,
+                                "district" to signupViewModel.district,
+                                "thana" to signupViewModel.thana,
+                                "city" to signupViewModel.city,
+                                "country" to signupViewModel.country,
+                                "postcode" to signupViewModel.postcode,
+                                "latitude" to signupViewModel.latitude,
+                                "longitude" to signupViewModel.longitude,
+                                "notes" to signupViewModel.notes,
+                                "status" to "Verified",
+                                "approvedBy" to "",
+                                "averageRating" to 0.0,
+                                "reviewCount" to 0
+                            )
                         }
-                }
 
-                if (currentUser != null) {
-                    // Link phone to an existing Firebase Auth session, if one is lingering
-                    currentUser.linkWithCredential(credential)
-                        .addOnCompleteListener { task ->
-                            val exception = task.exception
-                            if (task.isSuccessful || (exception is com.google.firebase.auth.FirebaseAuthUserCollisionException ||
-                                       exception?.message?.contains("already", ignoreCase = true) == true)) {
+                        val (year, month) = getCurrentYearMonth()
+                        incrementMetric("serviceAnalytics/2025/$year/$month/newCustomers")
+                        incrementMetric("serviceAnalytics/2025/$year/$month/newUsers")
 
-                                if (exception != null) {
-                                    Log.i("KYC", "Phone already linked, but OTP was valid. Proceeding.")
-                                }
-                                createAccount()
-                            } else {
-                                isLoading = false
-                                errorMessage = exception?.message ?: context.getString(R.string.verification_failed_retry_message)
-                                Log.e("KYC", "OTP Verification failed: $errorMessage")
-                            }
-                        }
-                } else {
-                    // Normal signup path: no Firebase Auth session yet
-                    auth.signInWithCredential(credential)
-                        .addOnCompleteListener { task ->
-                            if (task.isSuccessful) {
-                                createAccount()
-                            } else {
-                                isLoading = false
-                                errorMessage = task.exception?.message ?: context.getString(R.string.verification_failed_message)
-                            }
-                        }
+                        SessionManager.saveSession(context, signupViewModel.email.trim(), profileId, signupViewModel.firstName, signupViewModel.city)
+                        signupViewModel.clear()
+                        Toast.makeText(context, context.getString(R.string.account_created_success_message), Toast.LENGTH_LONG).show()
+                        navController.navigate("customerProfilePictureUpload")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: AccountException) {
+                        // Needs different details, so start over from a signed-out state.
+                        FirebaseAuth.getInstance().signOut()
+                        phoneVerified = false
+                        errorMessage = context.getString(e.messageRes)
+                    } catch (e: Exception) {
+                        Log.e("KYC", "Sign-up failed", e)
+                        errorMessage = e.localizedMessage ?: context.getString(R.string.verification_failed_message)
+                    } finally {
+                        isLoading = false
+                    }
                 }
             },
             enabled = isValidOTP && !isLoading,

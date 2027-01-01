@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -24,7 +25,6 @@ import com.google.firebase.ktx.Firebase
 import com.google.firebase.storage.ktx.storage
 import androidx.navigation.fragment.navArgs
 import java.time.LocalDateTime
-import java.util.UUID
 import com.example.handyman.utils.getCurrentYearMonth
 import com.example.handyman.utils.incrementMetric
 import com.example.handyman.utils.localizedJobStatusLabel
@@ -49,7 +49,17 @@ class CustomerJobListFragment : Fragment() {
         recyclerView.layoutManager = LinearLayoutManager(context)
 
         view.findViewById<View>(R.id.btnBack).setOnClickListener {
-            findNavController().navigateUp()
+            val navController = findNavController()
+            // After a payment this list is the first screen, so there is nothing to go back to.
+            if (navController.previousBackStackEntry != null) {
+                navController.popBackStack()
+            } else {
+                navController.navigate(
+                    R.id.serviceCategoryFragment,
+                    null,
+                    NavOptions.Builder().setPopUpTo(R.id.customerJobListFragment, true).build()
+                )
+            }
         }
 
         adapter = CustomerJobListAdapter(
@@ -385,7 +395,7 @@ class CustomerJobListFragment : Fragment() {
                     return@setPositiveButton
                 }
 
-                val reviewId = UUID.randomUUID().toString()
+                val reviewId = reviewIdFor(job.jobId, "customer")
                 val review = Review(
                     reviewId = reviewId,
                     jobId = job.jobId,
@@ -400,7 +410,6 @@ class CustomerJobListFragment : Fragment() {
                 FirebaseDatabase.getInstance().getReference("Reviews").child(reviewId)
                     .setValue(review)
                     .addOnSuccessListener {
-                        updateAverageRating(job.assignedTo, "Handyman")
                         // Mark job as reviewed by customer
                         FirebaseDatabase.getInstance().getReference("Job")
                             .child(job.jobId)
@@ -416,38 +425,6 @@ class CustomerJobListFragment : Fragment() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
-    }
-
-    private fun updateAverageRating(userId: String, userType: String) {
-        val reviewsRef = FirebaseDatabase.getInstance().getReference("Reviews")
-        val idField = if (userType == "Handyman") "handymanId" else "customerId"
-        val reviewerType = if (userType == "Handyman") "customer" else "handyman"
-
-        reviewsRef.orderByChild(idField).equalTo(userId)
-            .addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    var totalRating = 0f
-                    var count = 0
-                    for (child in snapshot.children) {
-                        val review = child.getValue(Review::class.java)
-                        if (review != null && review.reviewerType == reviewerType) {
-                            totalRating += review.rating
-                            count++
-                        }
-                    }
-
-                    if (count > 0) {
-                        val average = totalRating / count
-                        val userRef = FirebaseDatabase.getInstance().getReference(userType).child(userId)
-                        val updates = mapOf(
-                            "averageRating" to average,
-                            "reviewCount" to count
-                        )
-                        userRef.updateChildren(updates)
-                    }
-                }
-                override fun onCancelled(error: DatabaseError) {}
-            })
     }
 
     private fun moveJobId(

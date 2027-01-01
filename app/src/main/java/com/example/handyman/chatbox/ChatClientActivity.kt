@@ -1,5 +1,6 @@
 package com.example.handyman.chatbox
 
+import com.google.firebase.auth.FirebaseAuth
 import android.content.Context
 import com.example.handyman.utils.LocaleHelper
 
@@ -48,6 +49,7 @@ internal fun sendMessage(chatID: String, receiverID: String, content: String = "
     val message = hashMapOf(
 //            "senderId" to auth.currentUser?.uid,
         "senderId" to SessionManager.currentUserID,
+        "senderAuthUid" to FirebaseAuth.getInstance().uid,
         "receiverId" to receiverID,
         "timestamp" to FieldValue.serverTimestamp(),  // Use Firebase server time for more consistency
         "content" to content

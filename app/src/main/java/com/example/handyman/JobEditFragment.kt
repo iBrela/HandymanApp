@@ -1,5 +1,6 @@
 package com.example.handyman
 
+import com.example.handyman.utils.ownedImageMetadata
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.net.Uri
@@ -469,7 +470,7 @@ class JobEditFragment : Fragment() {
 
                     newImageUris.forEach { uri ->
                         val newRef = storageRef.child("${UUID.randomUUID()}.jpg")
-                        newRef.putFile(uri)
+                        newRef.putFile(uri, ownedImageMetadata())
                             .addOnSuccessListener {
                                 // (Optional) retrieve downloadUrl and save to RTDB
                             }

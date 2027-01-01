@@ -1,5 +1,7 @@
 package com.example.handyman
 
+import com.example.handyman.utils.readPublicProfile
+import com.example.handyman.utils.AccountRole
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.drawable.Drawable
@@ -156,10 +158,11 @@ class CustomerJobDetailsFragment : Fragment() {
 
         if (assignedTo.isNotBlank()) {
             layoutHandyman.visibility = View.VISIBLE
-            FirebaseDatabase.getInstance().getReference("Handyman").child(assignedTo)
-                .get().addOnSuccessListener { snapshot ->
-                    val fName = snapshot.child("firstName").getValue(String::class.java) ?: ""
-                    val lName = snapshot.child("lastName").getValue(String::class.java) ?: ""
+            readPublicProfile(AccountRole.HANDYMAN, assignedTo)
+                .addOnSuccessListener { profile ->
+                    if (!isAdded) return@addOnSuccessListener
+                    val fName = profile["firstName"] as? String ?: ""
+                    val lName = profile["lastName"] as? String ?: ""
                     tvHandymanName.text = getString(R.string.handyman_label_prefix) + "$fName $lName"
                 }
             

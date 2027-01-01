@@ -1,5 +1,6 @@
 package com.example.handyman.handyman_pages
 
+import com.example.handyman.utils.ownedImageMetadata
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -187,16 +188,17 @@ fun HandymanProfilePictureUpload(navController: NavController) {
                     val storageRef = FirebaseStorage.getInstance().reference
                         .child("profile_pictures/${UUID.randomUUID()}.jpg")
                     
-                    storageRef.putFile(imageUri!!)
+                    storageRef.putFile(imageUri!!, ownedImageMetadata())
                         .addOnSuccessListener {
                             storageRef.downloadUrl.addOnSuccessListener { downloadUri ->
-                                val email = SessionManager.getLoggedInEmail(context)
+                                val userId = SessionManager.getLoggedInUserId(context)
                                 val dbRef = FirebaseDatabase.getInstance().getReference("Handyman")
-                                dbRef.orderByChild("email").equalTo(email).get()
-                                    .addOnSuccessListener { snapshot ->
-                                        for (child in snapshot.children) {
-                                            child.ref.child("profileImageUrl").setValue(downloadUri.toString())
-                                        }
+                                dbRef.child(userId).child("profileImageUrl").setValue(downloadUri.toString())
+                                    .addOnFailureListener {
+                                        isUploading = false
+                                        Toast.makeText(context, context.getString(R.string.database_update_failed_message), Toast.LENGTH_SHORT).show()
+                                    }
+                                    .addOnSuccessListener {
                                         Toast.makeText(context, context.getString(R.string.profile_updated_exclaim_message), Toast.LENGTH_SHORT).show()
                                         
                                         // Start the MainJobBoard Activity for Handyman

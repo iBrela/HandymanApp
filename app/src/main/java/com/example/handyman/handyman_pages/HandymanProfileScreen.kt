@@ -1,5 +1,7 @@
 package com.example.handyman.handyman_pages
 
+import com.example.handyman.utils.readPublicProfile
+import com.example.handyman.utils.AccountRole
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,41 +59,53 @@ fun HandymanProfileScreen(navController: NavController) {
 
     LaunchedEffect(userId) {
         if (userId != null) {
-            database.child(userId).addValueEventListener(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    handymanData = snapshot.value as? Map<String, Any>
-                    
-                    // Fetch reviews for this handyman
-                    val reviewsRef = FirebaseDatabase.getInstance().getReference("Reviews")
-                    reviewsRef.orderByChild("handymanId").equalTo(userId)
-                        .addListenerForSingleValueEvent(object : ValueEventListener {
-                            override fun onDataChange(reviewSnapshot: DataSnapshot) {
-                                val reviewList = mutableListOf<Review>()
-                                for (child in reviewSnapshot.children) {
-                                    try {
-                                        val review = child.getValue(Review::class.java)
-                                        if (review != null && review.reviewerType == "customer") {
-                                            // Handle legacy rating types (Double/Long) safely
-                                            val safeRating = (child.child("rating").value as? Number)?.toFloat() ?: review.rating
-                                            reviewList.add(review.copy(rating = safeRating))
-                                        }
-                                    } catch (e: Exception) {
-                                        android.util.Log.e("HandymanProfile", "Error parsing review", e)
-                                    }
-                                }
-                                reviews = reviewList.sortedByDescending { it.timestamp }
-                                isLoading = false
-                            }
-                            override fun onCancelled(error: DatabaseError) {
-                                isLoading = false
-                            }
-                        })
-                }
+            fun showProfile(data: Map<String, Any>?) {
+                handymanData = data
 
-                override fun onCancelled(error: DatabaseError) {
-                    isLoading = false
-                }
-            })
+                // Fetch reviews for this handyman
+                val reviewsRef = FirebaseDatabase.getInstance().getReference("Reviews")
+                reviewsRef.orderByChild("handymanId").equalTo(userId)
+                    .addListenerForSingleValueEvent(object : ValueEventListener {
+                        override fun onDataChange(reviewSnapshot: DataSnapshot) {
+                            val reviewList = mutableListOf<Review>()
+                            for (child in reviewSnapshot.children) {
+                                try {
+                                    val review = child.getValue(Review::class.java)
+                                    if (review != null && review.reviewerType == "customer") {
+                                        // Handle legacy rating types (Double/Long) safely
+                                        val safeRating = (child.child("rating").value as? Number)?.toFloat() ?: review.rating
+                                        reviewList.add(review.copy(rating = safeRating))
+                                    }
+                                } catch (e: Exception) {
+                                    android.util.Log.e("HandymanProfile", "Error parsing review", e)
+                                }
+                            }
+                            reviews = reviewList.sortedByDescending { it.timestamp }
+                            isLoading = false
+                        }
+                        override fun onCancelled(error: DatabaseError) {
+                            isLoading = false
+                        }
+                    })
+            }
+
+            if (intentHandymanId != null) {
+                // Someone else's profile: only its public fields are readable.
+                readPublicProfile(AccountRole.HANDYMAN, userId)
+                    .addOnSuccessListener { showProfile(it.ifEmpty { null }) }
+                    .addOnFailureListener { isLoading = false }
+            } else {
+                database.child(userId).addValueEventListener(object : ValueEventListener {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun onDataChange(snapshot: DataSnapshot) {
+                        showProfile(snapshot.value as? Map<String, Any>)
+                    }
+
+                    override fun onCancelled(error: DatabaseError) {
+                        isLoading = false
+                    }
+                })
+            }
         }
     }
 
@@ -270,11 +284,10 @@ fun HandymanReviewItem(review: Review) {
     var customerName by remember { mutableStateOf(defaultCustomerName) }
     
     LaunchedEffect(review.customerId) {
-        FirebaseDatabase.getInstance().getReference("User")
-            .child(review.customerId)
-            .get().addOnSuccessListener { snapshot ->
-                val first = snapshot.child("firstName").getValue(String::class.java) ?: ""
-                val last = snapshot.child("lastName").getValue(String::class.java) ?: ""
+        readPublicProfile(AccountRole.CUSTOMER, review.customerId)
+            .addOnSuccessListener { profile ->
+                val first = profile["firstName"] as? String ?: ""
+                val last = profile["lastName"] as? String ?: ""
                 if (first.isNotEmpty()) customerName = "$first $last"
             }
     }

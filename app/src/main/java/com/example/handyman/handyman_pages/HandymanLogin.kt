@@ -22,11 +22,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.handyman.R
+import com.example.handyman.utils.AccountAuth
+import com.example.handyman.utils.AccountException
+import com.example.handyman.utils.AccountRole
 import com.example.handyman.utils.SessionManager
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.database.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.util.Log
 import com.example.handyman.MainJobBoard
@@ -39,6 +40,8 @@ fun HandymanLogin(modifier: Modifier = Modifier,navController: NavController) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val isValid = android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() && password.length >= 8
 
@@ -143,32 +146,35 @@ fun HandymanLogin(modifier: Modifier = Modifier,navController: NavController) {
 
         Button(
             onClick = {
-                FirebaseAuth.getInstance().signInWithEmailAndPassword(email.trim(), password)
-                    .addOnSuccessListener { _ ->
-                        loadHandymanProfileAndNavigate(
+                isLoading = true
+                scope.launch {
+                    try {
+                        val profile = AccountAuth.login(AccountRole.HANDYMAN, email, password)
+                        SessionManager.saveSession(
                             context = context,
-                            navController = navController,
                             email = email.trim(),
+                            userId = profile.key.orEmpty(),
+                            firstName = profile.child("firstName").getValue(String::class.java) ?: "Handyman",
+                            city = profile.child("city").getValue(String::class.java) ?: "",
                         )
-                    }
-                    .addOnFailureListener { exc ->
-                        val isUserMissing = exc is FirebaseAuthInvalidUserException ||
-                            (exc is FirebaseAuthInvalidCredentialsException) ||
-                            exc.message?.contains("user-not-found") == true ||
-                            exc.message?.contains("invalid-credential") == true
-                        if (!isUserMissing) {
-                            Toast.makeText(context, exc.localizedMessage ?: context.getString(R.string.login_failed_default_message), Toast.LENGTH_LONG).show()
-                            return@addOnFailureListener
-                        }
-                        attemptHandymanRtdbMigration(
-                            context = context,
-                            navController = navController,
-                            email = email.trim(),
-                            password = password,
+                        navigateAfterHandymanLogin(
+                            context,
+                            navController,
+                            profile.child("verificationStatus").getValue(String::class.java) ?: "unverified",
                         )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: AccountException) {
+                        Toast.makeText(context, context.getString(e.messageRes), Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Log.e("Login", "Handyman login failed", e)
+                        Toast.makeText(context, e.localizedMessage ?: context.getString(R.string.login_failed_default_message), Toast.LENGTH_LONG).show()
+                    } finally {
+                        isLoading = false
                     }
+                }
             },
-            enabled = isValid,
+            enabled = isValid && !isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp),
@@ -194,104 +200,6 @@ fun HandymanLogin(modifier: Modifier = Modifier,navController: NavController) {
     }
 }
 
-private fun loadHandymanProfileAndNavigate(
-    context: Context,
-    navController: NavController,
-    email: String,
-) {
-    val userRef = FirebaseDatabase.getInstance().getReference("Handyman")
-    userRef.orderByChild("email").equalTo(email)
-        .addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (!snapshot.exists()) {
-                    Toast.makeText(context, context.getString(R.string.handyman_profile_not_found_message), Toast.LENGTH_LONG).show()
-                    return
-                }
-                val child = snapshot.children.first()
-                val userId = child.key ?: ""
-                val firstName = child.child("firstName").getValue(String::class.java) ?: "Handyman"
-                val city = child.child("city").getValue(String::class.java) ?: ""
-                val verificationStatus =
-                    child.child("verificationStatus").getValue(String::class.java) ?: "unverified"
-
-                SessionManager.currentUserID = userId
-                SessionManager.currentUserName = firstName
-                SessionManager.saveSession(context, email, userId, firstName, city)
-                navigateAfterHandymanLogin(context, navController, verificationStatus)
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                Toast.makeText(context, context.getString(R.string.profile_load_failed_format, error.message), Toast.LENGTH_LONG).show()
-            }
-        })
-}
-
-private fun attemptHandymanRtdbMigration(
-    context: Context,
-    navController: NavController,
-    email: String,
-    password: String,
-) {
-    val userRef = FirebaseDatabase.getInstance().getReference("Handyman")
-    userRef.orderByChild("email").equalTo(email)
-        .addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (!snapshot.exists()) {
-                    Toast.makeText(context, context.getString(R.string.handyman_account_not_found_message), Toast.LENGTH_LONG).show()
-                    return
-                }
-                var matchedKey: String? = null
-                var matchedFirstName: String? = null
-                var matchedCity: String? = null
-                var matchedVerification: String? = null
-                for (child in snapshot.children) {
-                    val rtdbPass = child.child("password").getValue(String::class.java)
-                    if (rtdbPass == password) {
-                        matchedKey = child.key
-                        matchedFirstName = child.child("firstName").getValue(String::class.java)
-                        matchedCity = child.child("city").getValue(String::class.java)
-                        matchedVerification =
-                            child.child("verificationStatus").getValue(String::class.java)
-                        break
-                    }
-                }
-                if (matchedKey == null) {
-                    Toast.makeText(context, context.getString(R.string.incorrect_password_message), Toast.LENGTH_LONG).show()
-                    return
-                }
-                FirebaseAuth.getInstance()
-                    .createUserWithEmailAndPassword(email, password)
-                    .addOnSuccessListener {
-                        SessionManager.currentUserID = matchedKey
-                        SessionManager.currentUserName = matchedFirstName
-                        SessionManager.saveSession(
-                            context = context,
-                            email = email,
-                            userId = matchedKey,
-                            firstName = matchedFirstName ?: "Handyman",
-                            city = matchedCity ?: "",
-                        )
-                        navigateAfterHandymanLogin(
-                            context,
-                            navController,
-                            matchedVerification ?: "unverified",
-                        )
-                    }
-                    .addOnFailureListener { createExc ->
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.login_migration_failed_format, createExc.localizedMessage ?: createExc.message),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                Toast.makeText(context, context.getString(R.string.login_failed_format, error.message), Toast.LENGTH_LONG).show()
-            }
-        })
-}
-
 private fun navigateAfterHandymanLogin(
     context: Context,
     navController: NavController,
@@ -301,6 +209,8 @@ private fun navigateAfterHandymanLogin(
         verificationStatus.equals("approved", ignoreCase = true) -> {
             val intent = Intent(context, MainJobBoard::class.java).apply {
                 putExtra("user_type", "handyman")
+                // Back from the home screen should leave the app, not return to this login screen.
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
             context.startActivity(intent)
         }

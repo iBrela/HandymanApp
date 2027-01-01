@@ -1,5 +1,9 @@
 package com.example.handyman
 
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
@@ -25,7 +29,6 @@ import com.google.firebase.database.MutableData
 import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
 import com.example.handyman.utils.localizedJobStatusLabel
-import java.util.UUID
 
 class HandymanJobListFragment : Fragment() {
     private var currentCategoryKey = "allJobs"
@@ -207,7 +210,7 @@ class HandymanJobListFragment : Fragment() {
                     return@setPositiveButton
                 }
 
-                val reviewId = UUID.randomUUID().toString()
+                val reviewId = reviewIdFor(job.jobId, "handyman")
                 val review = Review(
                     reviewId = reviewId,
                     jobId = job.jobId,
@@ -222,7 +225,6 @@ class HandymanJobListFragment : Fragment() {
                 FirebaseDatabase.getInstance().getReference("Reviews").child(reviewId)
                     .setValue(review)
                     .addOnSuccessListener {
-                        updateAverageRating(job.customerId, "User")
                         // Mark job as reviewed by handyman
                         FirebaseDatabase.getInstance().getReference("Job")
                             .child(job.jobId)
@@ -243,38 +245,6 @@ class HandymanJobListFragment : Fragment() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
-    }
-
-    private fun updateAverageRating(userId: String, userType: String) {
-        val reviewsRef = FirebaseDatabase.getInstance().getReference("Reviews")
-        val idField = if (userType == "Handyman") "handymanId" else "customerId"
-        val reviewerType = if (userType == "Handyman") "customer" else "handyman"
-
-        reviewsRef.orderByChild(idField).equalTo(userId)
-            .addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    var totalRating = 0f
-                    var count = 0
-                    for (child in snapshot.children) {
-                        val review = child.getValue(Review::class.java)
-                        if (review != null && review.reviewerType == reviewerType) {
-                            totalRating += review.rating
-                            count++
-                        }
-                    }
-
-                    if (count > 0) {
-                        val average = totalRating / count
-                        val userRef = FirebaseDatabase.getInstance().getReference(userType).child(userId)
-                        val updates = mapOf(
-                            "averageRating" to average,
-                            "reviewCount" to count
-                        )
-                        userRef.updateChildren(updates)
-                    }
-                }
-                override fun onCancelled(error: DatabaseError) {}
-            })
     }
 
     private fun showPaymentDialog(job: Job) {
@@ -350,56 +320,62 @@ class HandymanJobListFragment : Fragment() {
             .show()
     }
 
+    /**
+     * Hands the job back in one write. The lists have to change together with the job:
+     * once `assignedTo` is cleared, the database rules no longer let this handyman
+     * touch the customer's lists. They also reject the write if the job was
+     * reassigned in the meantime.
+     */
     private fun declineAssignedJob(job: Job) {
-        val jobRef = FirebaseDatabase.getInstance().getReference("Job").child(job.jobId)
-        jobRef.runTransaction(object : Transaction.Handler {
-            override fun doTransaction(currentData: MutableData): Transaction.Result {
-                val assignedTo = currentData.child("assignedTo").getValue(String::class.java).orEmpty()
-                val status = currentData.child("jobStatus").getValue(String::class.java).orEmpty()
-                    .trim().lowercase()
-                if (assignedTo != handymanID || (status.isNotBlank() && status != "offered")) {
-                    return Transaction.abort()
-                }
-                currentData.child("assignedTo").value = ""
-                currentData.child("assignedBy").value = null
-                currentData.child("assignedAt").value = null
-                currentData.child("assignment").value = null
-                currentData.child("jobStatus").value = "Open"
-                currentData.child("jobStatusHandyman").value = null
-                currentData.child("lastUpdated").value = java.time.LocalDateTime.now().toString()
-                return Transaction.success(currentData)
-            }
+        val root = FirebaseDatabase.getInstance().reference
+        val jobPath = "Job/${job.jobId}"
+        val customerPath = "User/${job.customerId}"
+        val handymanPath = "Handyman/$handymanID"
+        val removeFrom = listOf("$customerPath/assignedJobs") +
+            listOf("acceptedJobs", "inProgressJobs", "completedJobs", "allJobs").map { "$handymanPath/$it" }
+        val addTo = listOf("$customerPath/notAssignedJobs", "$customerPath/allJobs", "$handymanPath/cancelledJobs")
 
-            override fun onComplete(
-                error: DatabaseError?,
-                committed: Boolean,
-                currentData: DataSnapshot?
-            ) {
-                if (error != null) {
-                    Toast.makeText(requireContext(), getString(R.string.failed_to_decline_job_format, error.message), Toast.LENGTH_LONG).show()
-                    return
-                }
-                if (!committed) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val current = root.child(jobPath).get().await()
+                val status = current.child("jobStatus").getValue(String::class.java).orEmpty().trim().lowercase()
+                if (current.child("assignedTo").getValue(String::class.java) != handymanID ||
+                    (status.isNotBlank() && status != "offered")
+                ) {
                     Toast.makeText(requireContext(), getString(R.string.assignment_changed_message), Toast.LENGTH_LONG).show()
                     fetchJobsForCategory(currentCategoryKey)
-                    return
+                    return@launch
                 }
-                val customerRef = FirebaseDatabase.getInstance().getReference("User").child(job.customerId)
-                val handymanRef = FirebaseDatabase.getInstance().getReference("Handyman").child(handymanID)
 
-                removeJobId(customerRef, "assignedJobs", job.jobId)
-                addJobIdIfMissing(customerRef, "notAssignedJobs", job.jobId)
-                addJobIdIfMissing(customerRef, "allJobs", job.jobId)
-
-                listOf("acceptedJobs", "inProgressJobs", "completedJobs", "allJobs").forEach { listName ->
-                    removeJobId(handymanRef, listName, job.jobId)
+                val updates = mutableMapOf<String, Any?>(
+                    "$jobPath/assignedTo" to "",
+                    "$jobPath/assignedBy" to null,
+                    "$jobPath/assignedAt" to null,
+                    "$jobPath/assignment" to null,
+                    "$jobPath/jobStatus" to "Open",
+                    "$jobPath/jobStatusHandyman" to null,
+                    "$jobPath/lastUpdated" to java.time.LocalDateTime.now().toString(),
+                )
+                removeFrom.forEach { path ->
+                    root.child(path).get().await().children
+                        .filter { it.value == job.jobId }
+                        .forEach { updates["$path/${it.key}"] = null }
                 }
-                addJobIdIfMissing(handymanRef, "cancelledJobs", job.jobId)
+                addTo.forEach { path ->
+                    if (root.child(path).get().await().children.none { it.value == job.jobId }) {
+                        updates["$path/${job.jobId}"] = job.jobId
+                    }
+                }
+                root.updateChildren(updates).await()
 
                 Toast.makeText(requireContext(), getString(R.string.job_declined_message), Toast.LENGTH_SHORT).show()
                 fetchJobsForCategory(currentCategoryKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(requireContext(), getString(R.string.failed_to_decline_job_format, e.message), Toast.LENGTH_LONG).show()
             }
-        })
+        }
     }
 
     private fun addJobIdIfMissing(ref: DatabaseReference, listName: String, jobId: String) {

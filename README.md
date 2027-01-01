@@ -77,12 +77,39 @@ All app data lives in the Firebase project **`handymanapplicationcos40006`**. De
 | Service | Used for |
 |---|---|
 | Authentication | Phone number (OTP) sign-in, and email/password sign-in |
-| Realtime Database | `User`, `Handyman`, `Job`, `Reviews`, `jobImages`, and `Payments` (written only by Cloud Functions) |
+| Realtime Database | `accounts` (which profiles each login owns), `User`, `Handyman`, `Job`, `Reviews`, `jobImages`, and `Payments` (written only by Cloud Functions) |
 | Cloud Firestore | Chat: `chats/{chatId}/messages` |
 | Cloud Storage | Profile pictures, KYC ID photos, job images |
-| Cloud Functions | `initPayment`, `sslIpn`, `sslRedirect`. See [Payments](#payments-sslcommerz) |
+| Cloud Functions | `initPayment`, `sslIpn`, `sslRedirect` (see [Payments](#payments-sslcommerz)), and `updateRating`, which recalculates a profile's rating when a review changes |
 
-**Security rules are not in this repository.** They exist only in the Firebase console.
+**Security rules live in the HostedDashboard repository**, under `handyman-admin-dashboard/` (`database.rules.json`, `firestore.rules`, `storage.rules`), with tests in `rules-tests/`.
+
+### Accounts and access
+
+- Passwords are stored only in Firebase Auth. The rules reject a `password` field anywhere in the database.
+- `accounts/{uid}` links a login to its `customerId` and/or `handymanId`. The rules use it to decide who owns a profile. Older profiles have random ids; new ones use the login's uid.
+- Admins are stored at `admin/{uid}` and need `status: "active"`.
+
+### Moving existing accounts to these rules
+
+Older accounts have a plain-text password in the database and no link to their login. Do these steps in order. Older app versions stop working at step 4.
+
+1. Export a backup of the Realtime Database from the Firebase console. It contains plain-text passwords, so store it securely and delete it when you're done.
+2. Deploy the functions, and release the new app and dashboard.
+3. Run the migration. Without `--apply` it only reports what it would do. It needs Google Cloud credentials for the project (`gcloud auth application-default login`).
+
+   ```bash
+   cd functions && npm install && node scripts/migrate-accounts.js --project handymanapplicationcos40006
+   ```
+
+   Resolve the records it lists, then run it again with `--apply`.
+4. Deploy the rules from `HostedDashboard/handyman-admin-dashboard`:
+
+   ```bash
+   firebase deploy --only database,firestore:rules,storage --project handymanapplicationcos40006
+   ```
+
+5. Ask everyone to reset their password, since the old ones were readable.
 
 ### Switching to another Firebase project
 
@@ -91,7 +118,7 @@ All app data lives in the Firebase project **`handymanapplicationcos40006`**. De
 3. Replace `app/google-services.json` and update the project ID in `.firebaserc`.
 4. Update `BASE_URL` in `app/src/main/java/com/example/handyman/payment/PaymentApi.kt`. It hard-codes the Functions URL of the current project.
 5. Set the payment secrets, then deploy the functions (see below).
-6. Migrate any data you want to keep, and recreate the security rules.
+6. Migrate any data you want to keep, and deploy the security rules from HostedDashboard.
 
 ## Payments (SSLCommerz)
 
@@ -162,7 +189,7 @@ Roughly in priority order:
 
 1. **The release signing key is public.** `app/handyman-keystore.jks` and its password, hard-coded in `app/build.gradle`, are in a public repo, so anyone can sign an APK as this app. Replace the key before any Play Store release. Then move the passwords to environment variables or CI secrets and delete the keystore from the repo.
 2. **`initPayment` is unauthenticated.** Anyone who knows the function URL can call it with any `jobId`. That creates a pending payment and sets that job's `paymentStatus` to `processing`. The function should require a Firebase ID token and check that the caller owns the job.
-3. **Security rules aren't version-controlled.** The Firebase API key in `google-services.json` is public, which is normal for Android apps. That means the database and storage are protected only by their rules, and those rules are not in this repo. Review them in the console, make sure nothing is left in test mode, and add them to the repo.
+3. **The new security rules may not be live yet.** Follow [Moving existing accounts to these rules](#moving-existing-accounts-to-these-rules).
 4. **`sslRedirect` reflects input unescaped.** The `status` query parameter is inserted directly into the HTML and the JavaScript redirect. Escape it, or allow only `success`, `fail` and `cancel`.
 5. **The payment details are hard-coded:**
    - The payment method is always recorded as `bKash`.

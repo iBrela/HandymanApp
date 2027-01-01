@@ -32,15 +32,15 @@ fun CustomerHomeUnverified(modifier: Modifier = Modifier, navController: NavCont
     var lastName by remember { mutableStateOf("") }
     var profileImageUrl by remember { mutableStateOf<String?>(null) }
 
-    val currentEmail = SessionManager.getLoggedInEmail(context)
+    val currentUserId = SessionManager.getLoggedInUserId(context)
 
-    LaunchedEffect(currentEmail) {
+    LaunchedEffect(currentUserId) {
         val userRef = FirebaseDatabase.getInstance().getReference("User")
-        val query = userRef.orderByChild("email").equalTo(currentEmail)
+        if (currentUserId.isEmpty()) return@LaunchedEffect
 
-        query.addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                for (child in snapshot.children) {
+        userRef.child(currentUserId).addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(child: DataSnapshot) {
+                if (child.exists()) {
                     firstName = child.child("firstName").getValue(String::class.java) ?: ""
                     lastName = child.child("lastName").getValue(String::class.java) ?: ""
                     profileImageUrl = child.child("profileImageUrl").getValue(String::class.java)

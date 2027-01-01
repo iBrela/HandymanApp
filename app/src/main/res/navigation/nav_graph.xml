@@ -119,7 +119,9 @@
         </action>
         <action
             android:id="@+id/action_jobPostingFragment_to_customerJobListFragment"
-            app:destination="@id/customerJobListFragment">
+            app:destination="@id/customerJobListFragment"
+            app:popUpTo="@id/jobPostingFragment"
+            app:popUpToInclusive="true">
             <argument
                 android:name="customerId"
                 app:argType="string"/>

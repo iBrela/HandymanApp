@@ -10,6 +10,7 @@
  */
 
 const {onRequest} = require("firebase-functions/v2/https");
+const {onValueWritten} = require("firebase-functions/v2/database");
 const {defineSecret, defineString} = require("firebase-functions/params");
 const {logger} = require("firebase-functions/v2");
 const admin = require("firebase-admin");
@@ -207,4 +208,35 @@ body{font-family:sans-serif;text-align:center;padding:40px;color:#333}
   setTimeout(function(){ window.location.href = "handymanapp://payment?status=${status}"; }, 800);
 </script>
 </div></body></html>`);
+});
+
+/**
+ * Keeps averageRating/reviewCount in step with Reviews. Clients can't write these
+ * fields themselves: the database rules reserve them for this function and admins.
+ */
+exports.updateRating = onValueWritten("/Reviews/{reviewId}", async (event) => {
+  const review = event.data.after.val() || event.data.before.val();
+  const byHandyman = review.reviewerType === "handyman";
+  const [table, idField] = byHandyman ?
+    ["User", "customerId"] :
+    ["Handyman", "handymanId"];
+  const profileId = review[idField];
+  if (!profileId) return;
+
+  const root = event.data.after.ref.root;
+  const profileRef = root.child(`${table}/${profileId}`);
+  if (!(await profileRef.child("firstName").get()).exists()) return;
+
+  const snapshot = await root.child("Reviews")
+      .orderByChild(idField).equalTo(profileId).get();
+  const ratings = Object.values(snapshot.val() || {})
+      .filter((r) => (r.reviewerType === "handyman") === byHandyman)
+      .map((r) => Number(r.rating))
+      .filter((r) => r > 0);
+  const total = ratings.reduce((sum, r) => sum + r, 0);
+
+  await profileRef.update({
+    averageRating: ratings.length ? total / ratings.length : 0,
+    reviewCount: ratings.length,
+  });
 });

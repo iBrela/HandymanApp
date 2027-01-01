@@ -286,17 +286,11 @@
         <string name="dont_have_account_message">অ্যাকাউন্ট নেই?</string>
         <string name="login_failed_default_message">লগইন ব্যর্থ হয়েছে</string>
         <string name="customer_profile_not_found_message">গ্রাহকের প্রোফাইল পাওয়া যায়নি</string>
-        <string name="profile_load_failed_format">প্রোফাইল লোড ব্যর্থ হয়েছে: %1$s</string>
-        <string name="user_not_found_message">ব্যবহারকারী পাওয়া যায়নি</string>
-        <string name="incorrect_password_message">ভুল পাসওয়ার্ড</string>
-        <string name="login_migration_failed_format">লগইন মাইগ্রেশন ব্যর্থ হয়েছে: %1$s</string>
-        <string name="login_failed_format">লগইন ব্যর্থ হয়েছে: %1$s</string>
         <string name="log_in_caps_title">লগ ইন</string>
         <string name="email_placeholder">ইমেইল</string>
         <string name="password_placeholder_min8">কমপক্ষে ৮টি অক্ষর</string>
         <string name="forgot_password_link">পাসওয়ার্ড ভুলে গেছেন?</string>
         <string name="handyman_profile_not_found_message">হ্যান্ডিম্যানের প্রোফাইল পাওয়া যায়নি</string>
-        <string name="handyman_account_not_found_message">হ্যান্ডিম্যানের অ্যাকাউন্ট পাওয়া যায়নি</string>
 
         <!-- KYC phone number (customer + handyman, Compose) -->
         <string name="verify_phone_title">আপনার ফোন নম্বর যাচাই করুন</string>
@@ -609,4 +603,10 @@
         <string name="error_phone_not_valid">এই ফোন নম্বরটি সঠিক নয়। অনুগ্রহ করে যাচাই করে আবার চেষ্টা করুন।</string>
         <string name="error_too_many_attempts">অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।</string>
         <string name="error_phone_send_failed">কোড পাঠানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।</string>
+        <string name="account_already_registered_message">আপনার ইতিমধ্যে একটি অ্যাকাউন্ট আছে। অনুগ্রহ করে লগ ইন করুন।</string>
+        <string name="email_already_in_use_message">এই ইমেইলে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। অন্য ইমেইল ব্যবহার করুন, অথবা আগের ফোন নম্বর দিয়ে সাইন আপ করুন।</string>
+        <string name="phone_linked_to_other_email_message">এই ফোন নম্বরটি অন্য একটি ইমেইলের সাথে নিবন্ধিত।</string>
+        <string name="use_existing_password_message">এই ইমেইল ও ফোন নম্বরে আপনার ইতিমধ্যে একটি অ্যাকাউন্ট আছে। চালিয়ে যেতে সেটির বর্তমান পাসওয়ার্ড দিন।</string>
+        <string name="incorrect_email_or_password_message">ইমেইল বা পাসওয়ার্ড ভুল</string>
+        <string name="chat_unavailable_message">এই গ্রাহকের সাথে এখনও চ্যাট করা যাচ্ছে না।</string>
 </resources>

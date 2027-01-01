@@ -1,5 +1,6 @@
 package com.example.handyman
 
+import com.example.handyman.utils.ownedImageMetadata
 import android.content.Context
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -758,7 +759,7 @@ fun JobPostingReviewScreen(navController: NavController, viewModel: JobPostingVi
                     val uploadTasks = viewModel.imageUris.mapIndexed { idx, uri ->
                         val imageRef: StorageReference = FirebaseStorage.getInstance()
                             .getReference("jobImages/$jobId/image_$idx.jpg")
-                        imageRef.putFile(uri)
+                        imageRef.putFile(uri, ownedImageMetadata())
                     }
 
                     Tasks.whenAll(uploadTasks)

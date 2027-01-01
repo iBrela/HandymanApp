@@ -1,5 +1,8 @@
 package com.example.handyman
 
+import com.google.firebase.auth.FirebaseAuth
+import com.example.handyman.utils.readPublicProfile
+import com.example.handyman.utils.AccountRole
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -106,13 +109,12 @@ class HandymanJobBoardDetailsFragment : Fragment() {
         customerNameDisplay.text = getString(R.string.loading_ellipsis_label)
 
         // Fetch customer name and rating from Firebase
-        val userRef = FirebaseDatabase.getInstance().getReference("User").child(customerId)
-        userRef.get().addOnSuccessListener { snapshot ->
+        readPublicProfile(AccountRole.CUSTOMER, customerId).addOnSuccessListener { profile ->
             if (!isAdded) return@addOnSuccessListener
-            val firstName = snapshot.child("firstName").getValue(String::class.java)
-            val lastName = snapshot.child("lastName").getValue(String::class.java) ?: ""
-            val rating = (snapshot.child("averageRating").value as? Number)?.toDouble() ?: 0.0
-            val reviewCount = (snapshot.child("reviewCount").value as? Number)?.toInt() ?: 0
+            val firstName = profile["firstName"] as? String
+            val lastName = profile["lastName"] as? String ?: ""
+            val rating = (profile["averageRating"] as? Number)?.toDouble() ?: 0.0
+            val reviewCount = (profile["reviewCount"] as? Number)?.toInt() ?: 0
 
             if (firstName != null) {
                 customerNameDisplay.text = "$firstName $lastName"
@@ -263,12 +265,15 @@ class HandymanJobBoardDetailsFragment : Fragment() {
                 else {
                     // Chat doesn't exist, create it
                     // First fetch customer name
-                    val userRef = FirebaseDatabase.getInstance().getReference("User").child(customerId)
-                    userRef.child("firstName").get().addOnSuccessListener { snapshot ->
-                        val cName = snapshot.getValue(String::class.java) ?: getString(R.string.customer_fallback_name)
-                        createAndOpenChat(context, compositeChatId, jobId, currentHandymanId, customerId, cName)
-                    }.addOnFailureListener {
-                        createAndOpenChat(context, compositeChatId, jobId, currentHandymanId, customerId, getString(R.string.customer_fallback_name))
+                    readPublicProfile(AccountRole.CUSTOMER, customerId).addOnSuccessListener { profile ->
+                        val cName = profile["firstName"] as? String ?: context.getString(R.string.customer_fallback_name)
+                        val customerAuthUid = profile["authUid"] as? String
+                        val myAuthUid = FirebaseAuth.getInstance().uid
+                        if (customerAuthUid == null || myAuthUid == null) {
+                            Toast.makeText(context, context.getString(R.string.chat_unavailable_message), Toast.LENGTH_LONG).show()
+                            return@addOnSuccessListener
+                        }
+                        createAndOpenChat(context, compositeChatId, jobId, currentHandymanId, customerId, cName, listOf(customerAuthUid, myAuthUid))
                     }
                 }
             }
@@ -282,11 +287,13 @@ class HandymanJobBoardDetailsFragment : Fragment() {
         displayJobImages(view, jobId)
     }
 
-    private fun createAndOpenChat(context: android.content.Context, chatId: String, jobId: String, handymanId: String, customerId: String, customerName: String) {
+    private fun createAndOpenChat(context: android.content.Context, chatId: String, jobId: String, handymanId: String, customerId: String, customerName: String, memberAuthUids: List<String>) {
         val hName = SessionManager.getLoggedInUserName(context)
         val newChat = hashMapOf(
             "chatID" to chatId,
             "jobId" to jobId,
+            // The security rules only let these logins open the chat.
+            "memberAuthUids" to memberAuthUids,
             "memberInfos" to listOf(
                 mapOf("uid" to customerId, "username" to customerName),
                 mapOf("uid" to handymanId, "username" to hName)

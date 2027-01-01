@@ -1,5 +1,6 @@
 package com.example.handyman
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,8 +25,8 @@ class HandymanSignupViewModel : ViewModel() {
     var hourlyRate by mutableStateOf("")
     var bio by mutableStateOf("")
 
-    // Step: ID capture (uploaded to Storage immediately; only the resulting URL is held here)
-    var photoIdCard by mutableStateOf("")
+    // Step: ID capture (local file; uploaded once phone verification has signed the user in)
+    var photoIdCardUri by mutableStateOf<Uri?>(null)
 
     // Step: Certificates / NID
     var nid by mutableStateOf("")
@@ -58,7 +59,7 @@ class HandymanSignupViewModel : ViewModel() {
         experienceYears = ""
         hourlyRate = ""
         bio = ""
-        photoIdCard = ""
+        photoIdCardUri = null
         nid = ""
         certificateApprovedStatus = ""
         professionalCertificate = ""

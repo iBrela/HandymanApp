@@ -1,5 +1,6 @@
 package com.example.handyman.customer_pages
 
+import com.example.handyman.utils.ownedImageMetadata
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -210,7 +211,7 @@ fun CustomerProfilePictureUpload(navController: NavController) {
                 val storageRef = FirebaseStorage.getInstance().reference
                     .child("profile_pictures/${UUID.randomUUID()}.jpg")
 
-                storageRef.putFile(imageUri!!)
+                storageRef.putFile(imageUri!!, ownedImageMetadata())
                     .addOnSuccessListener {
                         storageRef.downloadUrl.addOnSuccessListener { downloadUri ->
                             val userId = SessionManager.getLoggedInUserId(context)
@@ -240,33 +241,12 @@ fun CustomerProfilePictureUpload(navController: NavController) {
                                         ).show()
                                     }
                             } else {
-                                val email = SessionManager.getLoggedInEmail(context)
-                                val dbRef = FirebaseDatabase.getInstance().getReference("User")
-
-                                dbRef.orderByChild("email").equalTo(email).get()
-                                    .addOnSuccessListener { snapshot ->
-                                        for (child in snapshot.children) {
-                                            child.ref.child("profileImageUrl")
-                                                .setValue(downloadUri.toString())
-                                        }
-
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.profile_updated_exclaim_message),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        navController.navigate("customerKycSuccess") {
-                                            popUpTo("landingPage") { inclusive = true }
-                                        }
-                                    }
-                                    .addOnFailureListener {
-                                        isUploading = false
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.user_search_failed_message),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
+                                isUploading = false
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.user_search_failed_message),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     }

@@ -23,12 +23,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.database.*
 import com.example.handyman.R
+import com.example.handyman.utils.AccountAuth
+import com.example.handyman.utils.AccountException
+import com.example.handyman.utils.AccountRole
 import com.example.handyman.utils.SessionManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.example.handyman.MainJobBoard
 
 
@@ -42,6 +43,8 @@ fun CustomerLogin(modifier: Modifier = Modifier, navController: NavController) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val isValid = android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() && password.length >= 8
 
@@ -116,32 +119,31 @@ fun CustomerLogin(modifier: Modifier = Modifier, navController: NavController) {
 
         Button(
             onClick = {
-                FirebaseAuth.getInstance().signInWithEmailAndPassword(email.trim(), password)
-                    .addOnSuccessListener { _ ->
-                        loadCustomerProfileAndNavigate(
+                isLoading = true
+                scope.launch {
+                    try {
+                        val profile = AccountAuth.login(AccountRole.CUSTOMER, email, password)
+                        SessionManager.saveSession(
                             context = context,
-                            navController = navController,
                             email = email.trim(),
+                            userId = profile.key.orEmpty(),
+                            firstName = profile.child("firstName").getValue(String::class.java) ?: "User",
+                            city = profile.child("city").getValue(String::class.java) ?: "",
                         )
+                        navigateAfterCustomerLogin(context, navController)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: AccountException) {
+                        Toast.makeText(context, context.getString(e.messageRes), Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Log.e("Login", "Customer login failed", e)
+                        Toast.makeText(context, e.localizedMessage ?: context.getString(R.string.login_failed_default_message), Toast.LENGTH_LONG).show()
+                    } finally {
+                        isLoading = false
                     }
-                    .addOnFailureListener { exc ->
-                        val isUserMissing = exc is FirebaseAuthInvalidUserException ||
-                            (exc is FirebaseAuthInvalidCredentialsException) ||
-                            exc.message?.contains("user-not-found") == true ||
-                            exc.message?.contains("invalid-credential") == true
-                        if (!isUserMissing) {
-                            Toast.makeText(context, exc.localizedMessage ?: context.getString(R.string.login_failed_default_message), Toast.LENGTH_LONG).show()
-                            return@addOnFailureListener
-                        }
-                        attemptCustomerRtdbMigration(
-                            context = context,
-                            navController = navController,
-                            email = email.trim(),
-                            password = password,
-                        )
-                    }
+                }
             },
-            enabled = isValid,
+            enabled = isValid && !isLoading,
             colors = ButtonDefaults.buttonColors(containerColor = if (isValid) Color(0xFFFFB703) else Color.LightGray),
             modifier = Modifier
                 .fillMaxWidth()
@@ -161,101 +163,14 @@ fun CustomerLogin(modifier: Modifier = Modifier, navController: NavController) {
     }
 }
 
-private fun loadCustomerProfileAndNavigate(
-    context: Context,
-    navController: NavController,
-    email: String,
-) {
-    val userRef = FirebaseDatabase.getInstance().getReference("User")
-    userRef.orderByChild("email").equalTo(email)
-        .addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (!snapshot.exists()) {
-                    Toast.makeText(context, context.getString(R.string.customer_profile_not_found_message), Toast.LENGTH_LONG).show()
-                    return
-                }
-                val child = snapshot.children.first()
-                val userId = child.key ?: ""
-                val firstName = child.child("firstName").getValue(String::class.java) ?: "User"
-                val city = child.child("city").getValue(String::class.java) ?: ""
-
-                SessionManager.currentUserID = userId
-                SessionManager.currentUserName = firstName
-                SessionManager.saveSession(context, email, userId, firstName, city)
-                navigateAfterCustomerLogin(context, navController)
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                Toast.makeText(context, context.getString(R.string.profile_load_failed_format, error.message), Toast.LENGTH_LONG).show()
-            }
-        })
-}
-
-private fun attemptCustomerRtdbMigration(
-    context: Context,
-    navController: NavController,
-    email: String,
-    password: String,
-) {
-    val userRef = FirebaseDatabase.getInstance().getReference("User")
-    userRef.orderByChild("email").equalTo(email)
-        .addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (!snapshot.exists()) {
-                    Toast.makeText(context, context.getString(R.string.user_not_found_message), Toast.LENGTH_LONG).show()
-                    return
-                }
-                var matchedKey: String? = null
-                var matchedFirstName: String? = null
-                var matchedCity: String? = null
-                for (child in snapshot.children) {
-                    val rtdbPass = child.child("password").getValue(String::class.java)
-                    if (rtdbPass == password) {
-                        matchedKey = child.key
-                        matchedFirstName = child.child("firstName").getValue(String::class.java)
-                        matchedCity = child.child("city").getValue(String::class.java)
-                        break
-                    }
-                }
-                if (matchedKey == null) {
-                    Toast.makeText(context, context.getString(R.string.incorrect_password_message), Toast.LENGTH_LONG).show()
-                    return
-                }
-                FirebaseAuth.getInstance()
-                    .createUserWithEmailAndPassword(email, password)
-                    .addOnSuccessListener {
-                        SessionManager.currentUserID = matchedKey
-                        SessionManager.currentUserName = matchedFirstName
-                        SessionManager.saveSession(
-                            context = context,
-                            email = email,
-                            userId = matchedKey ?: "",
-                            firstName = matchedFirstName ?: "User",
-                            city = matchedCity ?: "",
-                        )
-                        navigateAfterCustomerLogin(context, navController)
-                    }
-                    .addOnFailureListener { createExc ->
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.login_migration_failed_format, createExc.localizedMessage ?: createExc.message),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                Toast.makeText(context, context.getString(R.string.login_failed_format, error.message), Toast.LENGTH_LONG).show()
-            }
-        })
-}
-
 private fun navigateAfterCustomerLogin(
     context: Context,
     navController: NavController,
 ) {
     val intent = Intent(context, MainJobBoard::class.java).apply {
         putExtra("user_type", "customer")
+        // Back from the home screen should leave the app, not return to this login screen.
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         Log.d("Navigation", "CustomerLogin authenticated")
     }
     context.startActivity(intent)
